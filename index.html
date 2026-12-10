@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>部门 API 额度分配表</title>
+<style>
+:root { color-scheme: light; --ink: #182c30; --muted: #4e6366; --line: #c5d1cf; --teal: #085d59; --warn: #9c3722; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #eff3ef; color: var(--ink); font: 16px/1.5 "Source Sans 3","Microsoft YaHei",sans-serif; }
+main { width: min(100% - 32px,780px); margin: 48px auto; padding: 36px; background: white; border: 1px solid var(--line); border-radius: 12px; }
+h1 { margin: 0; font-size: clamp(1.6rem,5vw,2.4rem); line-height: 1.25; }
+h2 { margin: 0; font-size: 1.18rem; }
+.subtitle { margin: 10px 0 30px; color: var(--muted); }
+input,button,textarea { font: inherit; }
+input,textarea { color: var(--ink); background: white; border: 1px solid #829794; border-radius: 5px; padding: 9px 10px; width: 100%; min-width: 0; }
+input[inputmode=decimal], .figure { font-variant-numeric: tabular-nums; }
+input[aria-invalid=true] { border: 2px solid var(--warn); }
+button { padding: 8px 14px; min-height: 42px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); cursor: pointer; }
+button:hover,a:hover { color: var(--teal); }
+button.primary { color: white; background: var(--teal); border-color: var(--teal); }
+button.primary:hover { background: #064744; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid #1673b4; outline-offset: 2px; }
+.totals { display: grid; grid-template-columns: 1.2fr 1fr 1fr; align-items: start; gap: 16px; padding: 18px; background: #edf6f1; border-radius: 8px; }
+.label { display: block; font-weight: 600; font-size: .88rem; }
+.figure { display: block; margin-top: 8px; font-size: 1.35rem; font-weight: 700; color: var(--teal); overflow-wrap: anywhere; }
+#budget { margin-top: 6px; max-width: 12em; }
+.warn { color: var(--warn); }
+.section-title { display: flex; align-items: center; gap: 12px; margin: 28px 0 10px; }
+#example-hint { font-size: .85rem; color: var(--muted); }
+.row { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) auto; gap: 12px; align-items: end; padding: 12px 0; border-top: 1px solid var(--line); }
+.row label { display: block; font-size: .85rem; color: var(--muted); }
+.row input { display: block; margin-top: 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+#validation { margin: 8px 0 0; color: var(--warn); }
+#feedback { margin: 12px 0 0; color: var(--teal); }
+#manual { margin-top: 12px; }
+textarea { display: block; margin-top: 6px; }
+footer { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 16px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: .85rem; }
+a { color: var(--teal); }
+#print-text { display: none; }
+@media (max-width: 570px) {
+ main { margin: 12px auto; padding: 18px 14px; width: calc(100% - 16px); }
+ .totals { grid-template-columns: 1fr 1fr; gap: 10px; } .totals>label { grid-column: 1/-1; } .figure { font-size: 1.12rem; }
+ .row { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) auto; gap: 6px; } .row button { padding-inline: 8px; }
+}
+@media print {
+ @page { margin: 18mm; }
+ body,main { margin: 0; padding: 0; background: white; border: 0; width: 100%; }
+ main > :not(#print-text) { display: none !important; }
+ #print-text { display: block; color: black; font: 12pt/1.7 "Microsoft YaHei",sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+</style>
+</head>
+<body>
+<main>
+ <h1>部门 API 额度分配表</h1>
+ <p class="subtitle">按人民币估算月度预算。站内额度需另行设置。</p>
+ <div class="totals">
+  <label class="label" for="budget">月度总预算（元）<input id="budget" type="text" inputmode="decimal" value="10000" autocomplete="off" aria-describedby="validation"></label>
+  <div><span class="label">已分配（元）</span><output id="allocated" class="figure"></output></div>
+  <div><span id="balance-label" class="label">可分配（元）</span><output id="balance" class="figure"></output></div>
+ </div>
+ <div class="section-title"><h2>部门明细</h2><span id="example-hint">已填入示例，可直接修改</span></div>
+ <div id="rows"></div>
+ <button id="add" type="button">＋ 添加部门</button>
+ <p id="validation" role="status"></p>
+ <div class="actions">
+  <button id="copy" class="primary" type="button">复制方案</button>
+  <button id="download" type="button">导出文本</button>
+  <button id="print" type="button">打印</button>
+ </div>
+ <div id="manual" hidden><label for="text">长按或全选以下文字，然后复制</label><textarea rows="7" id="text" readonly></textarea></div>
+ <p id="feedback" aria-live="polite"></p>
+ <footer><span>在本机计算，无需输入密钥或邮箱。</span><a id="official" href="https://vectorengine.online/?utm_source=github&amp;utm_medium=planner&amp;utm_campaign=ve100" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">访问 VectorEngine 官网 ↗</a></footer>
+ <pre id="print-text"></pre>
+</main>
+<template id="row-template">
+ <div class="row">
+  <label>部门名称<input class="name" type="text" maxlength="80" autocomplete="off" aria-describedby="validation"></label>
+  <label>金额（元）<input class="amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="validation"></label>
+  <button class="remove" type="button">删除</button>
+ </div>
+</template>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const rows = byId("rows");
+const initial = [["客服部", "3000"], ["运营部", "2500"]];
+const format = cents => (cents / 100n).toLocaleString("zh-CN") + "." + String(cents % 100n).padStart(2, "0");
+let currentText = "";
+
+function centsFrom(input) {
+ const value = input.value.trim().normalize("NFKC");
+ if (!/^\d+(\.\d{0,2})?$/.test(value)) return null;
+ const [integer, decimal = ""] = value.split(".");
+ return BigInt(integer) * 100n + BigInt(decimal.padEnd(2, "0"));
+}
+
+function addRow(name, amount) {
+ const row = byId("row-template").content.firstElementChild.cloneNode(true);
+ row.querySelector(".name").value = name;
+ row.querySelector(".amount").value = amount;
+ row.querySelector(".remove").addEventListener("click", () => {
+  const next = row.nextElementSibling || row.previousElementSibling;
+  row.remove();
+  render();
+  (next ? next.querySelector(".name") : byId("add")).focus();
+ });
+ rows.appendChild(row);
+ return row;
+}
+
+function render() {
+ const budget = centsFrom(byId("budget"));
+ const entries = [];
+ const errors = [];
+ let sum = 0n;
+ let validAmounts = true;
+ byId("budget").setAttribute("aria-invalid", String(budget === null));
+ if (budget === null) errors.push("总预算请输入非负金额，最多保留两位小数。");
+ for (const [index, row] of Array.from(rows.children).entries()) {
+  const nameInput = row.querySelector(".name");
+  const amountInput = row.querySelector(".amount");
+  const name = nameInput.value.trim();
+  const cents = centsFrom(amountInput);
+  row.querySelector(".remove").setAttribute("aria-label", "删除" + (name || "第 " + (index + 1) + " 个部门"));
+  nameInput.setAttribute("aria-invalid", String(!name));
+  amountInput.setAttribute("aria-invalid", String(cents === null));
+  if (!name) errors.push("请填写第 " + (index + 1) + " 行的部门名称。");
+  if (cents === null) {
+   validAmounts = false;
+   errors.push("第 " + (index + 1) + " 行请输入非负金额，最多保留两位小数。");
+  } else {
+   sum += cents;
+   entries.push([name, cents]);
+  }
+ }
+ const isExample = byId("budget").value === "10000" && entries.length === initial.length &&
+  entries.every(([name, cents], i) => name === initial[i][0] && cents === BigInt(initial[i][1]) * 100n) && !errors.length;
+ byId("example-hint").hidden = !isExample;
+ const remaining = budget !== null && validAmounts ? budget - sum : null;
+ const over = remaining !== null && remaining < 0n;
+ byId("allocated").textContent = validAmounts ? format(sum) : "—";
+ byId("balance-label").textContent = over ? "超出预算（元）" : "可分配（元）";
+ byId("balance").classList.toggle("warn", over);
+ byId("balance").textContent = remaining === null ? "—" : format(over ? -remaining : remaining);
+ const warning = over ? "已超出月度预算 " + format(-remaining) + " 元。" : "";
+ byId("validation").textContent = [...errors, warning].filter(Boolean).join(" ");
+ for (const id of ["copy", "download", "print"]) byId(id).disabled = errors.length > 0;
+ currentText = errors.length ? "" : [
+  "部门 API 月度预算方案" + (isExample ? "（示例）" : ""),
+  "月度总预算：" + format(budget) + " 元",
+  ...entries.map(([name, cents]) => name + "：" + format(cents) + " 元"),
+  "已分配合计：" + format(sum) + " 元",
+  over ? warning : "可分配余额：" + format(remaining) + " 元",
+  "金额为人民币预算估算，站内额度需另行设置。",
+  "分配工具来自 VectorEngine：https://vectorengine.online/?utm_source=shared_plan&utm_medium=text&utm_campaign=ve100"
+ ].join("\n");
+ byId("print-text").textContent = currentText || "请修正表中标注的输入后再打印。\n" + errors.join("\n");
+ byId("text").value = currentText;
+ byId("feedback").textContent = "";
+ byId("manual").hidden = true;
+}
+
+byId("add").addEventListener("click", () => {
+ const row = addRow("", "0");
+ render();
+ row.querySelector(".name").focus();
+});
+rows.addEventListener("input", render);
+byId("budget").addEventListener("input", render);
+byId("copy").addEventListener("click", async () => {
+ if (!currentText) return;
+ try {
+  await navigator.clipboard.writeText(currentText);
+  byId("feedback").textContent = "方案已复制，可粘贴发送。";
+ } catch {
+  byId("manual").hidden = false;
+  byId("text").focus();
+  byId("text").select();
+  byId("feedback").textContent = "浏览器未开放自动复制，请手动复制已选文字。";
+ }
+});
+byId("download").addEventListener("click", () => {
+ if (!currentText) return;
+ const url = URL.createObjectURL(new Blob(["\ufeff", currentText], { type: "text/plain;charset=utf-8" }));
+ const link = document.createElement("a");
+ link.href = url;
+ link.download = "部门API月度预算方案.txt";
+ document.body.appendChild(link);
+ link.click();
+ link.remove();
+ setTimeout(() => URL.revokeObjectURL(url), 1000);
+ byId("feedback").textContent = "已生成文本文件。";
+});
+byId("print").addEventListener("click", () => window.print());
+initial.forEach(([name, amount]) => addRow(name, amount));
+render();
+</script>
+</body>
+</html>
